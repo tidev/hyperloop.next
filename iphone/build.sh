@@ -6,7 +6,7 @@ CWD=`pwd`
 CURVERSION=`grep "^version:" manifest`
 VERSION=`grep "^version:" manifest | cut -c 10-`
 METABASE_VERSION=`grep "\"version\":" ../packages/hyperloop-ios-metabase/package.json | cut -d \" -f 4`
-export TITANIUM_SDK="13.2.0.GA"
+export TITANIUM_SDK="${SDK_VERSION:-14.0.1.GA}"
 
 echo "Titanium SDK version: "
 echo $TITANIUM_SDK
@@ -22,7 +22,8 @@ fi
 rm -rf build
 
 # Inject the TITANIUM_SDK value into titanium.xcconfig explicitly, just exporting the value doesn't override it, it seems
-sed -i.bak 's@TITANIUM_SDK = .*@TITANIUM_SDK = '"$TITANIUM_SDK"'@g' ./titanium.xcconfig
+sed -i.bak 's@^TITANIUM_SDK_VERSION = .*@TITANIUM_SDK_VERSION = '"$TITANIUM_SDK"'@' ./titanium.xcconfig
+rm -f ./titanium.xcconfig.bak
 
 if [ "${CI}" = "1" ];
 then
