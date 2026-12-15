@@ -376,38 +376,44 @@ function generateMetabase (buildDir, sdk, sdkPath, iosMinVersion, includes, excl
 	}
 	util.logger.trace('running', binary, 'with', args.join(' '));
 	var ts = Date.now();
-	var triedToFixPermissions = false;
-	(function runMetabase(binary, args) {
+	// Module zips created by `ti build` drop the execute bit of bin/metabase.
+	// spawn() reports EACCES asynchronously (via the 'error' event), so a
+	// try/catch around it never sees it: check and fix permissions up front.
+	try {
+		fs.accessSync(binary, fs.constants.X_OK);
+	} catch (e) {
 		try {
-			var child = spawn(binary, args);
-		} catch (e) {
-			if (e.code === 'EACCES') {
-				if (!triedToFixPermissions) {
-					fs.chmodSync(binary, '755');
-					triedToFixPermissions = true;
-					return runMetabase(binary, args);
-				} else {
-					return callback(new Error('Incorrect permissions for metabase binary ' + binary + '. Could not fix permissions automatically, please make sure it has execute permissions by running: chmod +x ' + binary))
-				}
-			}
-
-			throw e;
+			fs.chmodSync(binary, '755');
+		} catch (chmodError) {
+			return callback(new Error('Incorrect permissions for metabase binary ' + binary + '. Could not fix permissions automatically, please make sure it has execute permissions by running: chmod +x ' + binary));
 		}
+	}
+	// 'error' and 'exit' can both fire for the same child; only call back once.
+	var done = false;
+	function finish() {
+		if (done) {
+			return;
+		}
+		done = true;
+		callback.apply(null, arguments);
+	}
+	(function runMetabase(binary, args) {
+		var child = spawn(binary, args);
 		child.stdout.on('data', function (buf) {
 			util.logger.debug(String(buf).replace(/\n$/,''));
 		});
 		child.stderr.on('data', function (buf) {
 			// Without this, for whatever reason, the metabase parser never returns
 		});
-		child.on('error', callback);
+		child.on('error', finish);
 		child.on('exit', function (ex) {
 			util.logger.trace('metabase took', (Date.now()-ts), 'ms to generate');
 			if (ex) {
-				return callback(new Error('Metabase generation failed'));
+				return finish(new Error('Metabase generation failed'));
 			}
 			var json = JSON.parse(fs.readFileSync(outfile));
 			json.$includes = includes;
-			return callback(null, json, path.resolve(outfile), path.resolve(header), false);
+			return finish(null, json, path.resolve(outfile), path.resolve(header), false);
 		});
 	})(binary, args);
 }
